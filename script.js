@@ -1,5 +1,5 @@
 /**
- * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.0 ResponsiveVoice Unified for Mobile/Tablet + Smooth Chunking)
+ * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.1 ResponsiveVoice Unified for Mobile/Tablet + Smooth Chunking)
  * + [KIOSK-PC] คงโครงสร้างและฟีเจอร์ฝั่งตู้คีออสก์ Windows เดิมครบ 100% (Face-API, WAV/MP3, WakeWord, คัดกรองใบขับขี่, คิว, ฟอร์ม, แปลการ์ด TH/EN)
  * + [MOBILE/TABLET & LIFF] ใช้เสียง ResponsiveVoice โทนเดียวทั้งทักทายและตอบคำถาม (แก้ปัญหาแท็บเล็ตไม่อ่านเสียง),
  *                          แยกความเร็วทักทายกับตอบคำถาม, หั่นประโยคสมูทไม่ตัดกลางคำ และตัดคำว่า "ข้อ" ออกแล้ว
