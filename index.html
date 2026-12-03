@@ -579,13 +579,6 @@
         </button>
       </div>
 
-      <div class="idcard-single-section kiosk-only" style="margin-bottom: 8px;">
-        <button class="btn-idcard-single" onclick="openQueueModal()" style="border-color: #00b894; box-shadow: 0 4px 12px rgba(0, 184, 148, 0.06);">
-          <div class="icon-box" style="background: #00b894;"><i class="fas fa-ticket-alt"></i></div>
-          <div class="text-box">ระบบบริการสะดวก<br><b style="color: #00b894;">รับบัตรคิวงานตรวจสภาพรถ</b></div>
-        </button>
-      </div>
-
       <!-- 🟢 ปุ่มเปิดระบบช่วยกรอกแบบฟอร์มคำขออัตโนมัติ -->
       <div class="idcard-single-section kiosk-only" style="margin-bottom: 12px;">
         <button class="btn-idcard-single" onclick="openFormServiceModal()" style="border-color: #6c5ce7; box-shadow: 0 4px 12px rgba(108, 92, 231, 0.08);">
@@ -682,18 +675,6 @@
     <source src="https://dlt-transport.github.io/sound/ยื่นใบนำทาง.wav" type="audio/mpeg">
   </audio>
   <video id="video" width="640" height="480" autoplay muted playsinline style="display:none;"></video>
-  
-  <!-- หน้าต่าง Popup สำหรับจองคิว -->
-  <div id="queueModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100dvh; background-color: rgba(0,0,0,0.85); z-index: 99999; justify-content: center; align-items: center; backdrop-filter: blur(5px); box-sizing: border-box;">
-      <div style="background-color: #f4f7f6; width: 98%; height: 96%; border-radius: 20px; position: relative; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: hidden;">
-          <button onclick="closeQueueModal()" style="position: absolute; top: 15px; right: 15px; background: #ff7675; color: white; border: none; border-radius: 50%; width: 55px; height: 55px; font-size: 26px; cursor: pointer; z-index: 100000; box-shadow: 0 4px 10px rgba(255, 118, 117, 0.4); display: flex; justify-content: center; align-items: center;">✖</button>
-          <div style="width: 100%; height: 100%; overflow: hidden; position: relative;">
-              <iframe id="queueIframe" data-src="https://script.google.com/macros/s/AKfycbwJfX_zFhONJBfGMM3oltLUVTGj_wr6BjEPlgGAJ9sE1bjVkseiil3gK2ta6HkD_jv7/exec?page=register" 
-                      style="width: 125%; height: 125%; border: none; display: block; transform: scale(0.8); transform-origin: top left;">
-              </iframe>
-          </div>
-      </div>
-  </div>
 
   <!-- 🟢 หน้าต่าง Popup สำหรับระบบบริการแบบฟอร์มคำขออัตโนมัติ -->
   <div id="formServiceModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100vh; background-color: rgba(0,0,0,0.85); z-index: 99999; justify-content: center; align-items: center; box-sizing: border-box;">
@@ -1692,8 +1673,6 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       if (!window.IS_LIFF_MODE) {
-        const qFrame = document.getElementById('queueIframe');
-        if (qFrame && qFrame.dataset.src && !qFrame.getAttribute('src')) qFrame.src = qFrame.dataset.src;
         const fFrame = document.getElementById('formServiceIframe');
         if (fFrame && fFrame.dataset.src && !fFrame.getAttribute('src')) fFrame.src = fFrame.dataset.src;
         connectToKioskBackend();
