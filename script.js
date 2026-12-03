@@ -1,5 +1,5 @@
 /**
- * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.1 ResponsiveVoice Unified for Mobile/Tablet + Smooth Chunking)
+ * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v4.6 ResponsiveVoice Unified for Mobile/Tablet + Smooth Chunking)
  * + [KIOSK-PC] คงโครงสร้างและฟีเจอร์ฝั่งตู้คีออสก์ Windows เดิมครบ 100% (Face-API, WAV/MP3, WakeWord, คัดกรองใบขับขี่, คิว, ฟอร์ม, แปลการ์ด TH/EN)
  * + [MOBILE/TABLET & LIFF] ใช้เสียง ResponsiveVoice โทนเดียวทั้งทักทายและตอบคำถาม (แก้ปัญหาแท็บเล็ตไม่อ่านเสียง),
  *                          แยกความเร็วทักทายกับตอบคำถาม, หั่นประโยคสมูทไม่ตัดกลางคำ และตัดคำว่า "ข้อ" ออกแล้ว
@@ -56,6 +56,8 @@ window._currentUtterance = null;
 window.hasLiffGreeted = false;
 window._smartFullAnswer = "";
 window._smartSuggestions = [];
+window._smartContext = null; // 🧠 ความจำระยะสั้นของหัวข้อที่กำลังคุยอยู่
+const SMART_CONTEXT_TTL_MS = 3 * 60 * 1000; // จำหัวข้อต่อเนื่องไว้ 3 นาที
 
 function clearLiffMicMaxTimer() {
     if (window.liffMicMaxTimer) {
@@ -295,36 +297,59 @@ function normalizeSmartQuery(raw) {
 
 function stripSmartQuestionSuffix(normQ) {
     return normQ
-        .replace(/เปิดวันไหนบ้าง|เปิดวันไหน|วันไหนบ้าง|วันไหน|กี่โมง|ต้องจองคิวไหม|จองคิวไหม|ใช้เอกสารอะไรบ้าง|ใช้เอกสารอะไร|ใช้อะไรบ้าง|ใช้อะไร|กี่บาท|เท่าไหร่|ทำยังไง|อย่างไร|ได้ไหม|บ้าง/g, ' ')
+        .replace(/เปิดวันไหนบ้าง|เปิดวันไหน|วันไหนบ้าง|วันไหน|กี่โมง|เวลาเปิด|ใช้เวลากี่วัน|กี่วันได้|กี่วันเสร็จ|ต้องจองคิวไหม|จองคิวไหม|ต้องอบรมไหม|อบรมกี่ชั่วโมง|อบรมกี่ชม\.?|ใช้หลักฐานอะไรบ้าง|ใช้หลักฐานอะไร|หลักฐานอะไรบ้าง|หลักฐานอะไร|ใช้เอกสารอะไรบ้าง|ใช้เอกสารอะไร|เอกสารอะไรบ้าง|เอกสารอะไร|ต้องเตรียมอะไรบ้าง|เตรียมอะไรบ้าง|ใช้อะไรบ้าง|ใช้อะไร|กี่บาท|เท่าไหร่|ค่าธรรมเนียมเท่าไหร่|ขั้นตอนยังไง|ขั้นตอนทำยังไง|ขั้นตอนมีอะไรบ้าง|ทำยังไงบ้าง|ทำยังไง|ทำไง|อย่างไร|คุณสมบัติมีอะไรบ้าง|อายุเท่าไหร่|กี่ปีขึ้นไป|ได้ไหม|บ้าง/g, ' ')
+        .replace(/\b(what|when|how|much|many|do|does|need|documents?|papers?|requirements?|fees?|cost|price|steps?|procedure|schedule|open|days?|time|queue|book|booking|qualifications?|age|training|expired)\b/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 }
 
 function detectSmartSubIntent(rawQ) {
     const q = String(rawQ || '').toLowerCase();
-    if (/วันไหน|กี่โมง|เวลาเปิด|เปิดรับ|เปิดวัน|กี่คน/.test(q)) return 'schedule';
-    if (/จองคิว|walk.?in|วอล์คอิน/.test(q)) return 'queue';
-    if (/ใช้อะไร|หลักฐาน|เอกสาร|เตรียมอะไร|paper|document|requirement/.test(q)) return 'docs';
-    if (/กี่บาท|ค่าธรรมเนียม|ราคา|เท่าไหร่|ค่าปรับ|อากร/.test(q)) return 'fee';
-    if (/อายุเท่าไหร่|กี่ปีขึ้นไป|คุณสมบัติ/.test(q)) return 'qual';
-    if (/ขั้นตอน|ทำยังไง|อย่างไร/.test(q)) return 'steps';
+    if (/รายละเอียดทั้งหมด|ดูทั้งหมด|อธิบายทั้งหมด|ทั้งหมดเลย|full detail|all detail/i.test(q)) return 'full';
+    if (/ใช้อะไร|หลักฐาน|เอกสาร|เตรียมอะไร|เอาอะไรไป|paper|document|requirement/i.test(q)) return 'docs';
+    if (/หมดอายุ|ขาดเกิน|ขาดอายุ|เกิน\s*[1-3]\s*ปี|expired/i.test(q)) return 'expired';
+    if (/อบรมกี่|ต้องอบรม|อบรมออนไลน์|e-learning|อีเลิร์นนิ่ง|training/i.test(q)) return 'training';
+    if (/วันไหน|กี่โมง|เวลาเปิด|เปิดรับ|เปิดวัน|กี่คน|กี่วัน|ระยะเวลา|ล่วงหน้า|when|schedule|open|how long/i.test(q)) return 'schedule';
+    if (/จองคิว|walk.?in|วอล์คอิน|queue|book|appointment/i.test(q)) return 'queue';
+    if (/กี่บาท|ค่าธรรมเนียม|ราคา|เท่าไหร่|ค่าปรับ|อากร|เสียเงิน|fee|cost|price|how much/i.test(q)) return 'fee';
+    if (/อายุเท่าไหร่|กี่ปีขึ้นไป|คุณสมบัติ|age|qualification|eligible/i.test(q)) return 'qual';
+    if (/ขั้นตอน|ทำยังไง|ทำไง|อย่างไร|procedure|step|how to/i.test(q)) return 'steps';
     return null;
 }
 
 function extractFocusedAnswer(fullAnswer, subIntent) {
-    if (!subIntent || !fullAnswer) return null;
+    if (!subIntent || subIntent === 'full' || !fullAnswer) return null;
     const lines = fullAnswer.split('\n').map(l => l.trim()).filter(l => l !== '');
     const matched = [];
 
     if (subIntent === 'schedule') {
         for (const l of lines) {
-            if (/เปิดรับ|เปิดอบรม|ทุกวัน|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์|เวลา\s*\d|น\.|จำกัด|คนต่อวัน|ระยะเวลาดำเนินการ|เดือนละครั้ง|ล่วงหน้าได้/.test(l)) {
+            if (/เปิดรับ|เปิดอบรม|ทุกวัน|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์|เวลา\s*\d|น\.|จำกัด|คนต่อวัน|ระยะเวลาดำเนินการ|เดือนละครั้ง|ล่วงหน้าได้|processing time|daily|monday|08:|09:|10:|business days|90 days|60 days/i.test(l)) {
                 matched.push(l);
             }
         }
     } else if (subIntent === 'queue') {
         for (const l of lines) {
-            if (/จองคิว|smart queue|walk-in|เปิดรับ|จำกัด/i.test(l)) {
+            if (/จองคิว|smart queue|walk-in|เปิดรับ|จำกัด|queue|book/i.test(l)) {
+                matched.push(l);
+            }
+        }
+    } else if (subIntent === 'training') {
+        for (const l of lines) {
+            if (/อบรม|e-learning|training|ชั่วโมง|ชม\.|ข้อเขียน/i.test(l)) {
+                matched.push(l);
+            }
+        }
+    } else if (subIntent === 'expired') {
+        let capture = false;
+        for (const l of lines) {
+            if (/หมายเหตุ|หมดอายุ|ขาดเกิน|expired/i.test(l)) {
+                capture = true;
+                matched.push(l);
+                continue;
+            }
+            if (capture) {
+                if (/^(ขั้นตอน|หลักฐาน|เอกสาร|procedure|required)/i.test(l)) break;
                 matched.push(l);
             }
         }
@@ -337,24 +362,24 @@ function extractFocusedAnswer(fullAnswer, subIntent) {
                 continue;
             }
             if (capture) {
-                if (/^(ขั้นตอน|คุณสมบัติ|\*\*เปิดรับ|ระยะเวลา|หมายเหตุ|procedure)/i.test(l)) break;
+                if (/^(ขั้นตอน|คุณสมบัติ|\*\*เปิดรับ|ระยะเวลา|หมายเหตุ|procedure|applicant qualifications|total processing|important note)/i.test(l)) break;
                 matched.push(l);
             }
         }
     } else if (subIntent === 'fee') {
         for (const l of lines) {
-            if (/บาท|ค่าธรรมเนียม|ค่าคำขอ|อากร|ค่าปรับ/.test(l)) matched.push(l);
+            if (/บาท|ค่าธรรมเนียม|ค่าคำขอ|อากร|ค่าปรับ|thb|fee|duty|fine/i.test(l)) matched.push(l);
         }
     } else if (subIntent === 'qual') {
         let capture = false;
         for (const l of lines) {
-            if (/คุณสมบัติ|อายุไม่ต่ำกว่า|ผู้ขอต้องมีอายุ/.test(l)) {
+            if (/คุณสมบัติ|อายุไม่ต่ำกว่า|ผู้ขอต้องมีอายุ|applicant qualifications|age requirements/i.test(l)) {
                 capture = true;
                 matched.push(l);
                 continue;
             }
             if (capture) {
-                if (/^(ขั้นตอน|หลักฐาน|ระยะเวลา)/.test(l)) break;
+                if (/^(ขั้นตอน|หลักฐาน|ระยะเวลา|procedure|total processing)/i.test(l)) break;
                 matched.push(l);
             }
         }
@@ -367,16 +392,46 @@ function extractFocusedAnswer(fullAnswer, subIntent) {
                 continue;
             }
             if (capture) {
-                if (/^(หมายเหตุ|\*\*หมายเหตุ)/.test(l)) break;
+                if (/^(หมายเหตุ|\*\*หมายเหตุ|important notes|total processing)/i.test(l)) break;
                 matched.push(l);
             }
         }
     }
 
-    if (matched.length > 0 && matched.length < lines.length) {
-        return matched.slice(0, 10).join('\n');
+    if (matched.length > 0 && matched.length <= lines.length) {
+        return matched.slice(0, 12).join('\n');
     }
     return null;
+}
+
+// 🟢 สร้างปุ่มลัดถามต่ออัตโนมัติ (แสดงเฉพาะหัวข้อที่มีข้อมูลอยู่จริงในเรื่องนี้)
+function buildQuickFollowUpChipsHtml(fullAnswer, currentSubIntent) {
+    if (!fullAnswer) return '';
+    const isTh = window.currentLang === 'th';
+    const options = [
+        { intent: 'docs',     label: isTh ? '📋 เอกสาร' : '📋 Documents',     q: isTh ? 'ใช้หลักฐานอะไรบ้าง' : 'What documents are required?' },
+        { intent: 'steps',    label: isTh ? '🧭 ขั้นตอน' : '🧭 Steps',          q: isTh ? 'ขั้นตอนทำยังไง' : 'What is the procedure?' },
+        { intent: 'schedule', label: isTh ? '📅 วัน/เวลา' : '📅 Schedule',      q: isTh ? 'เปิดวันไหนบ้าง' : 'What is the schedule?' },
+        { intent: 'fee',      label: isTh ? '💰 ค่าธรรมเนียม' : '💰 Fees',      q: isTh ? 'ค่าธรรมเนียมกี่บาท' : 'How much are the fees?' },
+        { intent: 'expired',  label: isTh ? '⏳ กรณีขาดอายุ' : '⏳ Expired',    q: isTh ? 'กรณีหมดอายุ' : 'What if expired?' }
+    ];
+
+    const chips = [];
+    for (const opt of options) {
+        if (opt.intent === currentSubIntent) continue;
+        if (extractFocusedAnswer(fullAnswer, opt.intent)) {
+            chips.push(`<button type="button" onclick="askQuickFollowUp('${opt.q}')" style="padding:5px 11px; border-radius:16px; border:1px solid #a29bfe; background:#f8f7ff; color:#4834d4; font-family:'Sarabun',sans-serif; font-size:12px; font-weight:700; cursor:pointer;">${opt.label}</button>`);
+        }
+        if (chips.length >= 3) break;
+    }
+    return chips.join('');
+}
+
+function askQuickFollowUp(q) {
+    unlockMobileAudio();
+    stopAllSpeech();
+    window.isBusy = false;
+    getResponse(q);
 }
 
 function getSmartConcepts(text) {
@@ -441,7 +496,7 @@ function renderInlineSuggestionCard(message, suggestions) {
     if (responseEl) responseEl.innerHTML = html;
 }
 
-function renderFocusedResponseCard(focusedText, fullAnswer, subIntent) {
+function renderFocusedResponseCard(focusedText, fullAnswer, subIntent, topicLabel = '') {
     window._smartFullAnswer = fullAnswer;
     const isTh = window.currentLang === 'th';
     const badgeMap = isTh ? {
@@ -450,83 +505,38 @@ function renderFocusedResponseCard(focusedText, fullAnswer, subIntent) {
         docs: '📋 สรุปเอกสารที่ต้องใช้',
         fee: '💰 สรุปค่าธรรมเนียม',
         qual: '👤 สรุปคุณสมบัติผู้ขอ',
-        steps: '🧭 สรุปขั้นตอนดำเนินการ'
+        steps: '🧭 สรุปขั้นตอนดำเนินการ',
+        training: '🎓 สรุปการอบรม',
+        expired: '⏳ กรณีใบอนุญาตหมดอายุ'
     } : {
         schedule: '📅 Service Schedule',
         queue: '🗓️ Queue Booking',
         docs: '📋 Required Documents',
         fee: '💰 Fees',
         qual: '👤 Qualifications',
-        steps: '🧭 Procedure'
+        steps: '🧭 Procedure',
+        training: '🎓 Training',
+        expired: '⏳ Expired License Notes'
     };
-    const badgeTitle = badgeMap[subIntent] || (isTh ? '💡 คำตอบตรงประเด็น' : '💡 Quick Answer');
+    const baseBadge = badgeMap[subIntent] || (isTh ? '💡 คำตอบตรงประเด็น' : '💡 Quick Answer');
+    const badgeTitle = topicLabel ? `${baseBadge} • ${topicLabel}` : baseBadge;
     const fullBtnText = isTh ? '📄 ดูรายละเอียดทั้งหมด' : '📄 View Full Details';
+    const quickChips = buildQuickFollowUpChipsHtml(fullAnswer, subIntent);
+
     const html = `
-        <div style="display:inline-block; background:#f0edff; color:#4834d4; font-size:13px; font-weight:800; padding:3px 10px; border-radius:12px; margin-bottom:6px;">${badgeTitle}</div>
+        <div style="display:inline-block; background:#f0edff; color:#4834d4; font-size:13px; font-weight:800; padding:3px 10px; border-radius:12px; margin-bottom:6px;">${escapeHtmlSafe(badgeTitle)}</div>
         <div>${escapeHtmlSafe(focusedText).replace(/\n/g, '<br>')}</div>
-        <div style="margin-top:10px;">
-            <button type="button" onclick="showFullSmartAnswer()" style="padding:6px 14px; border-radius:16px; border:1.5px solid #6c5ce7; background:#ffffff; color:#6c5ce7; font-family:'Sarabun',sans-serif; font-size:13px; font-weight:700; cursor:pointer;">${fullBtnText}</button>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; align-items:center;">
+            <button type="button" onclick="showFullSmartAnswer()" style="padding:6px 12px; border-radius:16px; border:1.5px solid #6c5ce7; background:#ffffff; color:#6c5ce7; font-family:'Sarabun',sans-serif; font-size:12px; font-weight:700; cursor:pointer;">${fullBtnText}</button>
+            ${quickChips}
         </div>
     `;
     const responseEl = document.getElementById('response-text');
     if (responseEl) responseEl.innerHTML = html;
 }
 
-function runSmartLocalSearch(userQuery) {
-    const isTh = window.currentLang === 'th';
-    const rawQ = String(userQuery || '').trim();
-    const compactRaw = rawQ.toLowerCase().replace(/[\s?？!！]/g, '');
-
-    if (/^(สวัสดี|หวัดดี|ดีครับ|ดีค่ะ|น้องนำทาง|สวัสดีน้องนำทาง|hello|hi)$/.test(compactRaw)) {
-        return {
-            type: 'DIRECT',
-            speakText: isTh
-                ? "น้องนำทาง สวัสดีครับ มีข้อสงสัยตรงไหน สอบถามน้องนำทาง ได้เลยนะครับ"
-                : "Hello! I am Nong Namtang. How can I help you today?"
-        };
-    }
-    if (/^(ขอบคุณ|ขอบคุณครับ|ขอบคุณค่ะ|ขอบใจ|thankyou|thanks)$/.test(compactRaw)) {
-        return {
-            type: 'DIRECT',
-            speakText: isTh
-                ? "ยินดีให้บริการครับ หากมีข้อสงสัยเพิ่มเติมสอบถามน้องนำทางได้ตลอดเลยนะครับ"
-                : "You're welcome! Feel free to ask anytime."
-        };
-    }
-
-    const normQ = normalizeSmartQuery(rawQ);
-    const coreQ = stripSmartQuestionSuffix(normQ);
-    const subIntent = detectSmartSubIntent(rawQ);
-
-    if (isTh && ['ต่อใบขับขี่', 'มาต่อใบขับขี่', 'ต่อใบขับขี่ใหม่', 'ใบขับขี่', 'ใบขับขี่ส่วนบุคคล', '5 ปี', '2 ปี'].includes(coreQ)) {
-        return {
-            type: 'CLARIFY',
-            message: "ท่านต้องการสอบถามเรื่องใบขับขี่หัวข้อไหนครับ? แตะเลือกด้านล่างได้เลย:",
-            suggestions: ["ทำใบขับขี่ใหม่", "ต่อใบขับขี่ 2 ปี เป็น 5 ปี", "ต่อใบขับขี่ 5 ปี เป็น 5 ปี", "ใบขับขี่ ชำรุด สูญหาย"]
-        };
-    }
-    if (isTh && ['จองคิวใบขับขี่', 'จองคิว'].includes(coreQ)) {
-        return {
-            type: 'CLARIFY',
-            message: "การจองคิวใบขับขี่สามารถจองผ่านแอป DLT Smart Queue หรือเว็บไซต์กรมการขนส่งทางบกครับ ท่านต้องการดูรายละเอียดหัวข้อไหนครับ?",
-            suggestions: ["ทำใบขับขี่ใหม่", "ต่อใบขับขี่ 2 ปี เป็น 5 ปี", "ต่อใบขับขี่ 5 ปี เป็น 5 ปี", "ใบขับขี่ ชำรุด สูญหาย"]
-        };
-    }
-    if (isTh && (/^ต่อ?\s*พ\.ร\.บ\./.test(coreQ) || coreQ === 'พ.ร.บ.')) {
-        return {
-            type: 'CLARIFY',
-            message: "พ.ร.บ. (ประกันภัยภาคบังคับ) สามารถซื้อได้ที่บริษัทประกันภัย ตัวแทน หรือ ตรอ. ก่อนนำมาใช้ประกอบการต่อภาษีครับ ท่านต้องการดูข้อมูลเรื่องต่อภาษีรถหรือไม่?",
-            suggestions: ["ต่อภาษี", "ต่อภาษีรถบรรทุก"]
-        };
-    }
-    if (isTh && ['ประกอบการ', 'ใบประกอบการ', 'ประกอบการขนส่ง'].includes(coreQ)) {
-        return {
-            type: 'CLARIFY',
-            message: "ท่านต้องการสอบถามงานใบอนุญาตประกอบการเรื่องไหนครับ?",
-            suggestions: ["ขอประกอบการใหม่", "ต่อประกอบการ", "ขอบรรจุรถในประกอบการขนส่ง", "ถอนรถออกจากประกอบการ", "อบรม TSM"]
-        };
-    }
-
+// 🟢 ตัวช่วยค้นหาหัวข้อหลักจากทุกแท็บ (ใช้ร่วมกันทั้งค้นหาปกติและเชื่อมข้ามแท็บ "อื่นๆ")
+function scoreSmartCandidates(normQ, coreQ, isTh, excludeSheets = []) {
     const qConcepts = getSmartConcepts(coreQ || normQ);
     const genericVerbs = new Set(['ขอ', 'ทำ', 'ต่อ', 'แจ้ง', 'เปลี่ยน', 'ใหม่']);
     const specificQConcepts = new Set([...qConcepts].filter(c => !genericVerbs.has(c)));
@@ -534,6 +544,7 @@ function runSmartLocalSearch(userQuery) {
     const candidates = [];
     for (const sheetName of Object.keys(window.localDatabase || {})) {
         if (["Lottie_State", "Config", "FAQ", "Feedback", "Festival", "Synonyms"].includes(sheetName)) continue;
+        if (excludeSheets.includes(sheetName)) continue;
 
         for (const item of window.localDatabase[sheetName]) {
             const rawKeys = item[0] ? item[0].toString() : "";
@@ -623,17 +634,195 @@ function runSmartLocalSearch(userQuery) {
 
             const totalScore = bestKeyScore + conceptScore + bonus;
             candidates.push({
+                sheetName: sheetName,
                 label: primaryLabel,
                 answer: ans,
+                rawKeys: rawKeys,
                 score: totalScore
             });
         }
     }
 
     candidates.sort((a, b) => b.score - a.score);
+    return candidates;
+}
+
+// 🟢 ตรวจว่าคำถามนี้เป็น "คำถามต่อเนื่อง" จากหัวข้อที่เพิ่งคุยไปหรือไม่
+function tryResolveFollowUp(rawQ, normQ, coreQ, subIntent, isTh) {
+    const ctx = window._smartContext;
+    if (!ctx || ctx.lang !== (isTh ? 'th' : 'en') || (Date.now() - ctx.timestamp) > SMART_CONTEXT_TTL_MS) return null;
+
+    // คำทั่วไปที่ไม่ถือว่าเป็นการเปลี่ยนหัวข้อบริการใหม่
+    const nonEntityConcepts = new Set([
+        'ขอ', 'ทำ', 'ต่อ', 'แจ้ง', 'เปลี่ยน', 'ใหม่', 'จองคิว', 'อบรม',
+        'paper', 'document', 'apply', 'new', 'renew', 'renewal', 'schedule', 'queue', 'training'
+    ]);
+    const qConcepts = getSmartConcepts(coreQ || normQ);
+    const hasNewTopicEntity = [...qConcepts].some(c => !nonEntityConcepts.has(c));
+
+    // ถ้าผู้ใช้เอ่ยชื่อเรื่องใหม่ชัดเจน (เช่น "โอนรถใช้หลักฐานอะไร") ให้ค้นหาเรื่องใหม่แทน
+    if (hasNewTopicEntity) return null;
+
+    const hasFollowUpCue = /^(แล้ว|อันนี้|เรื่องนี้|ส่วน|กรณี|ถ้า|ต้อง|ใช้|กี่|what about|and |how |can i)/i.test(rawQ.trim());
+    if (!subIntent && !hasFollowUpCue) return null;
+
+    // กรณีขอดูรายละเอียดทั้งหมดของหัวข้อที่กำลังคุยอยู่
+    if (subIntent === 'full') {
+        let targetCtx = ctx;
+        if (ctx.sheetName === 'อื่นๆ' && ctx.topicCore) {
+            const parentCands = scoreSmartCandidates(ctx.topicCore, ctx.topicCore, isTh, ['อื่นๆ']);
+            if (parentCands[0] && parentCands[0].score >= 40) {
+                targetCtx = { ...ctx, sheetName: parentCands[0].sheetName, label: parentCands[0].label, answer: parentCands[0].answer };
+                window._smartContext = { ...targetCtx, timestamp: Date.now() };
+            }
+        } else {
+            ctx.timestamp = Date.now();
+        }
+        return {
+            type: 'MATCH',
+            answer: targetCtx.answer,
+            focused: null,
+            subIntent: null,
+            label: targetCtx.label,
+            score: 100
+        };
+    }
+
+    // 1) ลองดึงคำตอบเฉพาะส่วนจากหัวข้อล่าสุดในความจำก่อน
+    let targetSheet = ctx.sheetName;
+    let targetLabel = ctx.label;
+    let targetAnswer = ctx.answer;
+    let focused = subIntent ? extractFocusedAnswer(targetAnswer, subIntent) : null;
+
+    // 2) ถ้าไม่เจอในข้อความเดิม (เช่น เคสแท็บ "อื่นๆ" อย่าง "ทำใบขับขี่ใหม่เปิดวันไหนบ้าง") -> วิ่งไปหาหัวข้อเต็มในแท็บหลักให้อัตโนมัติ
+    if (!focused && ctx.topicCore) {
+        const excludeList = targetSheet === 'อื่นๆ' ? ['อื่นๆ'] : [];
+        const parentCands = scoreSmartCandidates(ctx.topicCore, ctx.topicCore, isTh, excludeList);
+        for (const cand of parentCands.slice(0, 3)) {
+            if (cand.score < 35) break;
+            const altFocused = subIntent ? extractFocusedAnswer(cand.answer, subIntent) : cand.answer;
+            if (altFocused) {
+                targetSheet = cand.sheetName;
+                targetLabel = cand.label;
+                targetAnswer = cand.answer;
+                focused = altFocused;
+                break;
+            }
+        }
+    }
+
+    // อัปเดตความจำให้เป็นหัวข้อเต็มล่าสุดเพื่อรับคำถามต่อเนื่องรอบถัดไป
+    window._smartContext = {
+        ...ctx,
+        sheetName: targetSheet,
+        label: targetLabel,
+        answer: targetAnswer,
+        timestamp: Date.now()
+    };
+
+    if (focused) {
+        return {
+            type: 'MATCH',
+            answer: targetAnswer,
+            focused: focused,
+            subIntent: subIntent,
+            label: targetLabel,
+            score: 99
+        };
+    }
+
+    // 3) ถ้าเป็นคำถามต่อเนื่องจริง แต่ข้อมูลในชีตของเรื่องนั้นไม่ได้ระบุส่วนนี้ไว้ (เช่น ถามค่าธรรมเนียมแต่ไม่ได้ลงราคาไว้)
+    if (subIntent) {
+        const fallbackMsg = isTh
+            ? `ในข้อมูลเรื่อง "${targetLabel}" ไม่ได้ระบุรายละเอียดส่วนนี้ไว้โดยตรงครับ ท่านสามารถกดดูรายละเอียดทั้งหมดด้านล่าง หรือสอบถามเจ้าหน้าที่เพิ่มเติมได้ครับ`
+            : `Specific details for that part are not listed under "${targetLabel}". Tap below to view full details or ask our staff.`;
+        return {
+            type: 'MATCH',
+            answer: targetAnswer,
+            focused: fallbackMsg,
+            subIntent: subIntent,
+            label: targetLabel,
+            score: 95
+        };
+    }
+
+    return null;
+}
+
+function runSmartLocalSearch(userQuery) {
+    const isTh = window.currentLang === 'th';
+    const rawQ = String(userQuery || '').trim();
+    const compactRaw = rawQ.toLowerCase().replace(/[\s?？!！]/g, '');
+
+    if (/^(สวัสดี|หวัดดี|ดีครับ|ดีค่ะ|น้องนำทาง|สวัสดีน้องนำทาง|hello|hi)$/.test(compactRaw)) {
+        return {
+            type: 'DIRECT',
+            speakText: isTh
+                ? "น้องนำทางสวัสดีครับ มีข้อสงสัยตรงไหน สอบถามน้องนำทางได้เลยนะครับ"
+                : "Hello! I am Nong Namtang. How can I help you today?"
+        };
+    }
+    if (/^(ขอบคุณ|ขอบคุณครับ|ขอบคุณค่ะ|ขอบใจ|thankyou|thanks)$/.test(compactRaw)) {
+        return {
+            type: 'DIRECT',
+            speakText: isTh
+                ? "ยินดีให้บริการครับ หากมีข้อสงสัยเพิ่มเติมสอบถามน้องนำทางได้ตลอดเลยนะครับ"
+                : "You're welcome! Feel free to ask anytime."
+        };
+    }
+
+    const normQ = normalizeSmartQuery(rawQ);
+    const coreQ = stripSmartQuestionSuffix(normQ);
+    const subIntent = detectSmartSubIntent(rawQ);
+
+    // 🧠 ขั้นตอนที่ 1: เช็กก่อนว่าเป็นการถามต่อจากเรื่องเดิมที่เพิ่งคุยหรือไม่
+    const followUpResult = tryResolveFollowUp(rawQ, normQ, coreQ, subIntent, isTh);
+    if (followUpResult) return followUpResult;
+
+    if (isTh && ['ต่อใบขับขี่', 'มาต่อใบขับขี่', 'ต่อใบขับขี่ใหม่', 'ใบขับขี่', 'ใบขับขี่ส่วนบุคคล', '5 ปี', '2 ปี'].includes(coreQ)) {
+        return {
+            type: 'CLARIFY',
+            message: "ท่านต้องการสอบถามเรื่องใบขับขี่หัวข้อไหนครับ? แตะเลือกด้านล่างได้เลย:",
+            suggestions: ["ทำใบขับขี่ใหม่", "ต่อใบขับขี่ 2 ปี เป็น 5 ปี", "ต่อใบขับขี่ 5 ปี เป็น 5 ปี", "ใบขับขี่ ชำรุด สูญหาย"]
+        };
+    }
+    if (isTh && ['จองคิวใบขับขี่', 'จองคิว'].includes(coreQ)) {
+        return {
+            type: 'CLARIFY',
+            message: "การจองคิวใบขับขี่สามารถจองผ่านแอป DLT Smart Queue หรือเว็บไซต์กรมการขนส่งทางบกครับ ท่านต้องการดูรายละเอียดหัวข้อไหนครับ?",
+            suggestions: ["ทำใบขับขี่ใหม่", "ต่อใบขับขี่ 2 ปี เป็น 5 ปี", "ต่อใบขับขี่ 5 ปี เป็น 5 ปี", "ใบขับขี่ ชำรุด สูญหาย"]
+        };
+    }
+    if (isTh && (/^ต่อ?\s*พ\.ร\.บ\./.test(coreQ) || coreQ === 'พ.ร.บ.')) {
+        return {
+            type: 'CLARIFY',
+            message: "พ.ร.บ. (ประกันภัยภาคบังคับ) สามารถซื้อได้ที่บริษัทประกันภัย ตัวแทน หรือ ตรอ. ก่อนนำมาใช้ประกอบการต่อภาษีครับ ท่านต้องการดูข้อมูลเรื่องต่อภาษีรถหรือไม่?",
+            suggestions: ["ต่อภาษี", "ต่อภาษีรถบรรทุก"]
+        };
+    }
+    if (isTh && ['ประกอบการ', 'ใบประกอบการ', 'ประกอบการขนส่ง'].includes(coreQ)) {
+        return {
+            type: 'CLARIFY',
+            message: "ท่านต้องการสอบถามงานใบอนุญาตประกอบการเรื่องไหนครับ?",
+            suggestions: ["ขอประกอบการใหม่", "ต่อประกอบการ", "ขอบรรจุรถในประกอบการขนส่ง", "ถอนรถออกจากประกอบการ", "อบรม TSM"]
+        };
+    }
+
+    // 🧠 ขั้นตอนที่ 2: ค้นหาหัวข้อใหม่จากฐานข้อมูล
+    const candidates = scoreSmartCandidates(normQ, coreQ, isTh);
     const top = candidates[0];
 
     if (top && top.score >= 45) {
+        // บันทึกหัวข้อล่าสุดลงความจำระยะสั้นไว้รับคำถามต่อเนื่อง
+        window._smartContext = {
+            lang: isTh ? 'th' : 'en',
+            sheetName: top.sheetName,
+            label: top.label,
+            answer: top.answer,
+            topicCore: coreQ || normalizeSmartQuery(top.label),
+            timestamp: Date.now()
+        };
+
         const focused = extractFocusedAnswer(top.answer, subIntent);
         return {
             type: 'MATCH',
@@ -1310,6 +1499,7 @@ function resetToHome() {
     window.hasGreeted = false;
     window.allowWakeWord = false;
     window.isBusy = false;
+    window._smartContext = null;
     personInFrameTime = null;
     isAtHome = true;
 
@@ -1323,6 +1513,7 @@ function resetToHome() {
 function backToHomeKeepPerson() {
     forceStopAllMic();
     window.isBusy = false;
+    window._smartContext = null;
     isAtHome = true;
     const idCardPrintDiv = document.getElementById('id-card-copy-print');
     if (idCardPrintDiv) idCardPrintDiv.style.display = 'none';
@@ -1418,6 +1609,7 @@ async function detectPerson() {
                             window.hasGreeted = false;
                             window.allowWakeWord = false;
                             walkAwayTimer = null;
+                            window._smartContext = null;
                             isAtHome = true;
                             const fbContainer = document.getElementById('feedback-container');
                             if (fbContainer) fbContainer.innerHTML = '';
@@ -1744,7 +1936,7 @@ function getResponse(userQuery) {
 
         if (result.type === 'MATCH') {
             if (result.focused) {
-                renderFocusedResponseCard(result.focused, result.answer, result.subIntent);
+                renderFocusedResponseCard(result.focused, result.answer, result.subIntent, result.label);
             } else {
                 displayResponse(result.answer);
             }
