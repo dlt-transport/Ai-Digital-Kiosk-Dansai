@@ -20,10 +20,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;500;800&family=Kanit:wght@300;500;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
   
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/@lottiefiles/lottie-player@latest/dist/lottie-player.js"></script>
-  
-  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+  <!-- 🟢 โหลด html2pdf และ face-api เฉพาะโหมดตู้คีออสก์ เพื่อให้ LINE LIFF บนมือถือเปิดเร็วขึ้น -->
+  <script>
+    if (!window.IS_LIFF_MODE) {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>');
+      document.write('<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"><\/script>');
+    }
+  </script>
 
   <link rel="icon" type="image/png" href="59424.png">
   <link rel="manifest" href="manifest.json">
@@ -543,7 +547,7 @@
   <div id="splash-screen">
     <img src="59424.png" class="splash-logo" alt="Logo">
     <div class="splash-title">น้องนำทาง AI</div>
-    <div class="splash-subtitle">สำนักงานขนส่งจังหวัดเลย สาขาอำเภอด่านซ้าย</div>
+    <div class="splash-subtitle">สำนักงานขนส่งจังหวัดมหาสารคาม สาขาอำเภอพยัคฆภูมิพิสัย</div>
     <div id="splash-status-text" class="splash-status">กำลังเตรียมข้อมูลบริการ...</div>
     <div class="progress-container"><div id="splash-progress-bar" class="progress-fill"></div></div>
   </div>
@@ -576,6 +580,13 @@
         <button class="btn-idcard-single" onclick="triggerIdCardPrint()">
           <div class="icon-box"><i class="fas fa-print"></i></div>
           <div class="text-box">ระบบบริการสะดวก<br><b>พิมพ์สำเนาบัตรประชาชน</b></div>
+        </button>
+      </div>
+
+      <div class="idcard-single-section kiosk-only" style="margin-bottom: 8px;">
+        <button class="btn-idcard-single" onclick="openQueueModal()" style="border-color: #00b894; box-shadow: 0 4px 12px rgba(0, 184, 148, 0.06);">
+          <div class="icon-box" style="background: #00b894;"><i class="fas fa-ticket-alt"></i></div>
+          <div class="text-box">ระบบบริการสะดวก<br><b style="color: #00b894;">รับบัตรคิวงานตรวจสภาพรถ</b></div>
         </button>
       </div>
 
@@ -622,7 +633,7 @@
   <div id="ticketLicenseWrapper">
     <div class="ticket">
       <div style="font-size: 15px; font-weight: bold;">🧾 ใบนำทางติดต่อราชการ</div>
-      <div style="font-size: 11px; border-bottom: 1px dashed black; padding-bottom: 5px;">สำนักงานขนส่งอำเภอด่านซ้าย</div>
+      <div style="font-size: 11px; border-bottom: 1px dashed black; padding-bottom: 5px;">สำนักงานขนส่งอำเภอพยัคฆภูมิพิสัย</div>
       <div class="big" id="printLicenseType">-</div>
       <div id="printLicenseNote">-</div>
       <div style="text-align: left; margin: 10px 0 0 8px; font-size: 12px;">
@@ -667,7 +678,7 @@
         <p style="font-size: 10.5pt !important; color: #333 !important; margin-top: 4px !important;">เจ้าของบัตร</p>
     </div>
     <div class="print-footer">
-        <p>* เอกสารนี้จัดทำโดยระบบอัตโนมัติเพื่อใช้ประกอบคำขอ ณ สำนักงานขนส่งจังหวัดเลย สาขาอำเภอด่านซ้าย เท่านั้น *</p>
+        <p>* เอกสารนี้จัดทำโดยระบบอัตโนมัติเพื่อใช้ประกอบคำขอ ณ สำนักงานขนส่งจังหวัดมหาสารคาม สาขาอำเภอพยัคฆภูมิพิสัย เท่านั้น *</p>
     </div>
   </div>
 
@@ -675,6 +686,18 @@
     <source src="https://dlt-transport.github.io/sound/ยื่นใบนำทาง.wav" type="audio/mpeg">
   </audio>
   <video id="video" width="640" height="480" autoplay muted playsinline style="display:none;"></video>
+  
+  <!-- หน้าต่าง Popup สำหรับจองคิว -->
+  <div id="queueModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100dvh; background-color: rgba(0,0,0,0.85); z-index: 99999; justify-content: center; align-items: center; backdrop-filter: blur(5px); box-sizing: border-box;">
+      <div style="background-color: #f4f7f6; width: 98%; height: 96%; border-radius: 20px; position: relative; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: hidden;">
+          <button onclick="closeQueueModal()" style="position: absolute; top: 15px; right: 15px; background: #ff7675; color: white; border: none; border-radius: 50%; width: 55px; height: 55px; font-size: 26px; cursor: pointer; z-index: 100000; box-shadow: 0 4px 10px rgba(255, 118, 117, 0.4); display: flex; justify-content: center; align-items: center;">✖</button>
+          <div style="width: 100%; height: 100%; overflow: hidden; position: relative;">
+              <iframe id="queueIframe" data-src="https://script.google.com/macros/s/AKfycbwJfX_zFhONJBfGMM3oltLUVTGj_wr6BjEPlgGAJ9sE1bjVkseiil3gK2ta6HkD_jv7/exec?page=register" 
+                      style="width: 125%; height: 125%; border: none; display: block; transform: scale(0.8); transform-origin: top left;">
+              </iframe>
+          </div>
+      </div>
+  </div>
 
   <!-- 🟢 หน้าต่าง Popup สำหรับระบบบริการแบบฟอร์มคำขออัตโนมัติ -->
   <div id="formServiceModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100vh; background-color: rgba(0,0,0,0.85); z-index: 99999; justify-content: center; align-items: center; box-sizing: border-box;">
@@ -735,7 +758,7 @@
   </div>
 
   <script src="https://code.responsivevoice.org/responsivevoice.js"></script>
-  <script src="script.js?v=1.5"></script>
+  <script src="script.js?v=1.6"></script>
 
   <script>
     function safeCancelSpeech() {
@@ -791,8 +814,13 @@
     function handleKeyPress(e) { if (e.key === 'Enter') handleManualInput(); }
 
     async function processQuery(query) {
-      safeCancelSpeech();
-      document.getElementById('response-text').innerText = (window.currentLang === 'th') ? "กำลังค้นหา..." : "Searching...";
+      if (typeof unlockMobileAudio === 'function') unlockMobileAudio();
+      if (typeof stopAllSpeech === 'function') stopAllSpeech();
+      else safeCancelSpeech();
+      const inputField = document.getElementById('userInput');
+      if (inputField) inputField.value = '';
+      const respBox = document.getElementById('response-text');
+      if (respBox) respBox.innerText = (window.currentLang === 'th') ? "กำลังค้นหา..." : "Searching...";
       if (typeof getResponse === "function") await getResponse(query);
     }
 
@@ -1673,6 +1701,8 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       if (!window.IS_LIFF_MODE) {
+        const qFrame = document.getElementById('queueIframe');
+        if (qFrame && qFrame.dataset.src && !qFrame.getAttribute('src')) qFrame.src = qFrame.dataset.src;
         const fFrame = document.getElementById('formServiceIframe');
         if (fFrame && fFrame.dataset.src && !fFrame.getAttribute('src')) fFrame.src = fFrame.dataset.src;
         connectToKioskBackend();
@@ -1762,7 +1792,7 @@
                         lottiePlayer.load('https://lottie.host/79a24a65-7d74-4ff7-8ac5-bb3eeaa49073/4BES9eWBuE.json');
                     }
 
-                    const msg = "สวัสดีครับ ท่านผู้ตรวจราชการ ผม 'น้องนำทาง' ระบบผู้ช่วยอัจฉริยะ AI ประจำสำนักงานขนส่งสาขาอำเภอด่านซ้าย ยินดีต้อนรับครับ! หน้าที่ของผมคือการเป็นด่านหน้า ดูแลประชาชนแบบครบวงจร ตั้งแต่ให้คำแนะนำเบื้องต้น ช่วยพิมพ์สำเนาบัตรประชาชน คัดกรองเอกสารใบขับขี่ และออกบัตรคิวอัตโนมัติ เพื่อลดความแออัด ลดระยะเวลาการรอคอย และยกระดับหน่วยงานของเราสู่การเป็น สมาร์ท ออฟฟิศ อย่างเต็มรูปแบบครับ";
+                    const msg = "สวัสดีครับ ท่านผู้ตรวจราชการ ผม 'น้องนำทาง' ระบบผู้ช่วยอัจฉริยะ AI ประจำสำนักงานขนส่งสาขาอำเภอพยัคฆภูมิพิสัย ยินดีต้อนรับครับ! หน้าที่ของผมคือการเป็นด่านหน้า ดูแลประชาชนแบบครบวงจร ตั้งแต่ให้คำแนะนำเบื้องต้น ช่วยพิมพ์สำเนาบัตรประชาชน คัดกรองเอกสารใบขับขี่ และออกบัตรคิวอัตโนมัติ เพื่อลดความแออัด ลดระยะเวลาการรอคอย และยกระดับหน่วยงานของเราสู่การเป็น สมาร์ท ออฟฟิศ อย่างเต็มรูปแบบครับ";
                     document.getElementById('response-text').innerText = msg;
 
                     const vipAudio = document.getElementById('vipGreetingSound');
