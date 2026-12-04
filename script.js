@@ -1,9 +1,9 @@
 /**
- * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v4.6 ResponsiveVoice Unified for Mobile/Tablet + Smooth Chunking)
+ * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.4 Crowd-Learning + ResponsiveVoice Unified + Context Memory)
  * + [KIOSK-PC] คงโครงสร้างและฟีเจอร์ฝั่งตู้คีออสก์ Windows เดิมครบ 100% (Face-API, WAV/MP3, WakeWord, คัดกรองใบขับขี่, คิว, ฟอร์ม, แปลการ์ด TH/EN)
  * + [MOBILE/TABLET & LIFF] ใช้เสียง ResponsiveVoice โทนเดียวทั้งทักทายและตอบคำถาม (แก้ปัญหาแท็บเล็ตไม่อ่านเสียง),
- *                          แยกความเร็วทักทายกับตอบคำถาม, หั่นประโยคสมูทไม่ตัดกลางคำ และตัดคำว่า "ข้อ" ออกแล้ว
- * + [SMART] Smart Local Engine (ฟรี 100% ไม่ใช้ AI API ภายนอก)
+ *                          แยกความเร็วทักทายกับตอบคำถาม, อ่านต่อเนื่องเป็นก้อนเดียว และตัดคำว่า "ข้อ" ออกแล้ว
+ * + [SMART & CROWD-LEARNING] จำบริบทถามต่อ + เรียนรู้คำถามใหม่/บล็อกคู่คำตอบที่ผิดจากผลโหวต 3 ครั้งอัตโนมัติ (ฟรี 100%)
  */
 
 function isLiffMode() {
@@ -57,6 +57,7 @@ window.hasLiffGreeted = false;
 window._smartFullAnswer = "";
 window._smartSuggestions = [];
 window._smartContext = null; // 🧠 ความจำระยะสั้นของหัวข้อที่กำลังคุยอยู่
+window._lastMatchMeta = null; // 🧠 เก็บข้อมูลหัวข้อล่าสุดที่ตอบไป เพื่อส่งพร้อมโหวตให้ระบบเรียนรู้
 const SMART_CONTEXT_TTL_MS = 3 * 60 * 1000; // จำหัวข้อต่อเนื่องไว้ 3 นาที
 
 function clearLiffMicMaxTimer() {
@@ -535,15 +536,32 @@ function renderFocusedResponseCard(focusedText, fullAnswer, subIntent, topicLabe
     if (responseEl) responseEl.innerHTML = html;
 }
 
+// 🟢 ค้นหากฎผลโหวตสะสมจากแท็บ Feedback (กันหยิบคำตอบที่ผิดซ้ำ + ดันคำตอบที่ประชาชนยืนยันว่าถูก)
+function getVoteAdjustmentForPair(rawQ, normQ, sheetName, label) {
+    const rules = (window.localDatabase && Array.isArray(window.localDatabase["_VoteRules"]))
+        ? window.localDatabase["_VoteRules"]
+        : [];
+    if (rules.length === 0) return { blocked: false, bonus: 0 };
+
+    const qRawNorm = String(rawQ || '').toLowerCase().replace(/[?？!！,，"'`]/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const r of rules) {
+        if (r.sheet === sheetName && r.label === label && (r.q === qRawNorm || r.q === normQ)) {
+            if (r.net <= -3) return { blocked: true, bonus: -999 };
+            if (r.net >= 3) return { blocked: false, bonus: 35 };
+        }
+    }
+    return { blocked: false, bonus: 0 };
+}
+
 // 🟢 ตัวช่วยค้นหาหัวข้อหลักจากทุกแท็บ (ใช้ร่วมกันทั้งค้นหาปกติและเชื่อมข้ามแท็บ "อื่นๆ")
-function scoreSmartCandidates(normQ, coreQ, isTh, excludeSheets = []) {
+function scoreSmartCandidates(normQ, coreQ, isTh, excludeSheets = [], rawQ = '') {
     const qConcepts = getSmartConcepts(coreQ || normQ);
     const genericVerbs = new Set(['ขอ', 'ทำ', 'ต่อ', 'แจ้ง', 'เปลี่ยน', 'ใหม่']);
     const specificQConcepts = new Set([...qConcepts].filter(c => !genericVerbs.has(c)));
 
     const candidates = [];
     for (const sheetName of Object.keys(window.localDatabase || {})) {
-        if (["Lottie_State", "Config", "FAQ", "Feedback", "Festival", "Synonyms"].includes(sheetName)) continue;
+        if (["Lottie_State", "Config", "FAQ", "Feedback", "Festival", "Synonyms", "_VoteRules"].includes(sheetName)) continue;
         if (excludeSheets.includes(sheetName)) continue;
 
         for (const item of window.localDatabase[sheetName]) {
@@ -553,6 +571,11 @@ function scoreSmartCandidates(normQ, coreQ, isTh, excludeSheets = []) {
             const rawKeyParts = rawKeys.split(/[,|\n]/).map(k => k.trim()).filter(k => k !== "");
             const firstEnKey = rawKeyParts.find(k => /[a-zA-Z]/.test(k) && !/[\u0E00-\u0E7F]/.test(k));
             const primaryLabel = (!isTh && firstEnKey) ? firstEnKey : (rawKeyParts[0] || "");
+
+            // 🛑 เช็กกฎโหวตสะสม: ถ้าคู่ (คำถามนี้ + หัวข้อนี้) โดนรายงานว่าไม่ถูกต้อง >= 3 ครั้ง ให้ข้ามไม่หยิบมาตอบซ้ำ
+            const voteAdj = getVoteAdjustmentForPair(rawQ || normQ, normQ, sheetName, primaryLabel);
+            if (voteAdj.blocked) continue;
+
             const normKeyList = rawKeyParts.map(k => normalizeSmartQuery(k)).filter(k => k !== "");
             const ans = isTh ? (item[1] || "") : (item[2] || item[1] || "");
             if (!ans) continue;
@@ -590,7 +613,7 @@ function scoreSmartCandidates(normQ, coreQ, isTh, excludeSheets = []) {
 
             const conceptScore = (sharedKeyCount * 12) + (sharedSpecKeyCount * 14) + (sharedAnsCount * 6);
 
-            let bonus = 0;
+            let bonus = voteAdj.bonus;
             const joinedKeys = normKeyList.join(' ');
 
             if (qConcepts.has('ใบขับขี่')) {
@@ -680,10 +703,13 @@ function tryResolveFollowUp(rawQ, normQ, coreQ, subIntent, isTh) {
         }
         return {
             type: 'MATCH',
+            sheetName: targetCtx.sheetName,
             answer: targetCtx.answer,
             focused: null,
             subIntent: null,
             label: targetCtx.label,
+            isFollowUp: true,
+            hasTopicEntity: false,
             score: 100
         };
     }
@@ -723,10 +749,13 @@ function tryResolveFollowUp(rawQ, normQ, coreQ, subIntent, isTh) {
     if (focused) {
         return {
             type: 'MATCH',
+            sheetName: targetSheet,
             answer: targetAnswer,
             focused: focused,
             subIntent: subIntent,
             label: targetLabel,
+            isFollowUp: true,
+            hasTopicEntity: false,
             score: 99
         };
     }
@@ -738,10 +767,13 @@ function tryResolveFollowUp(rawQ, normQ, coreQ, subIntent, isTh) {
             : `Specific details for that part are not listed under "${targetLabel}". Tap below to view full details or ask our staff.`;
         return {
             type: 'MATCH',
+            sheetName: targetSheet,
             answer: targetAnswer,
             focused: fallbackMsg,
             subIntent: subIntent,
             label: targetLabel,
+            isFollowUp: true,
+            hasTopicEntity: false,
             score: 95
         };
     }
@@ -808,11 +840,14 @@ function runSmartLocalSearch(userQuery) {
         };
     }
 
-    // 🧠 ขั้นตอนที่ 2: ค้นหาหัวข้อใหม่จากฐานข้อมูล
-    const candidates = scoreSmartCandidates(normQ, coreQ, isTh);
+    // 🧠 ขั้นตอนที่ 2: ค้นหาหัวข้อใหม่จากฐานข้อมูล (ส่ง rawQ ไปตรวจกฎผลโหวตด้วย)
+    const candidates = scoreSmartCandidates(normQ, coreQ, isTh, [], rawQ);
     const top = candidates[0];
 
     if (top && top.score >= 45) {
+        const nonEntityConcepts = new Set(['ขอ', 'ทำ', 'ต่อ', 'แจ้ง', 'เปลี่ยน', 'ใหม่', 'จองคิว', 'อบรม']);
+        const hasTopicEntity = [...getSmartConcepts(coreQ || normQ)].some(c => !nonEntityConcepts.has(c));
+
         // บันทึกหัวข้อล่าสุดลงความจำระยะสั้นไว้รับคำถามต่อเนื่อง
         window._smartContext = {
             lang: isTh ? 'th' : 'en',
@@ -826,10 +861,13 @@ function runSmartLocalSearch(userQuery) {
         const focused = extractFocusedAnswer(top.answer, subIntent);
         return {
             type: 'MATCH',
+            sheetName: top.sheetName,
             answer: top.answer,
             focused: focused,
             subIntent: subIntent,
             label: top.label,
+            isFollowUp: false,
+            hasTopicEntity: hasTopicEntity,
             score: top.score
         };
     }
@@ -1500,6 +1538,7 @@ function resetToHome() {
     window.allowWakeWord = false;
     window.isBusy = false;
     window._smartContext = null;
+    window._lastMatchMeta = null;
     personInFrameTime = null;
     isAtHome = true;
 
@@ -1514,6 +1553,7 @@ function backToHomeKeepPerson() {
     forceStopAllMic();
     window.isBusy = false;
     window._smartContext = null;
+    window._lastMatchMeta = null;
     isAtHome = true;
     const idCardPrintDiv = document.getElementById('id-card-copy-print');
     if (idCardPrintDiv) idCardPrintDiv.style.display = 'none';
@@ -1610,6 +1650,7 @@ async function detectPerson() {
                             window.allowWakeWord = false;
                             walkAwayTimer = null;
                             window._smartContext = null;
+                            window._lastMatchMeta = null;
                             isAtHome = true;
                             const fbContainer = document.getElementById('feedback-container');
                             if (fbContainer) fbContainer.innerHTML = '';
@@ -1878,6 +1919,7 @@ function getResponse(userQuery) {
     }
 
     lastAskedQuestion = userQuery;
+    window._lastMatchMeta = null;
     const fbContainer = document.getElementById('feedback-container');
     if (fbContainer) fbContainer.innerHTML = "";
 
@@ -1935,6 +1977,14 @@ function getResponse(userQuery) {
         }
 
         if (result.type === 'MATCH') {
+            // บันทึกเมตาของคำตอบนี้ไว้ส่งคู่กับผลโหวตให้ Apps Script เรียนรู้
+            window._lastMatchMeta = {
+                sheetName: result.sheetName || '',
+                label: result.label || '',
+                isFollowUp: !!result.isFollowUp,
+                hasTopicEntity: !!result.hasTopicEntity
+            };
+
             if (result.focused) {
                 renderFocusedResponseCard(result.focused, result.answer, result.subIntent, result.label);
             } else {
@@ -2604,7 +2654,7 @@ if (typeof speechSynthesis !== 'undefined' && typeof speechSynthesis.addEventLis
     });
 }
 
-// --- Feedback ---
+// --- Feedback (ส่งพร้อมข้อมูลหัวข้อที่ตอบไปให้ระบบเรียนรู้จากคะแนนโหวต 3 ครั้ง) ---
 
 function renderFeedbackButtons() {
     const container = document.getElementById('feedback-container');
@@ -2618,12 +2668,34 @@ function renderFeedbackButtons() {
 
 async function submitFeedback(result) {
     const isTh = window.currentLang === 'th';
-    const urlToCheck = `${GAS_URL}?action=feedback&query=${encodeURIComponent(lastAskedQuestion)}&result=${result}`;
+    const meta = window._lastMatchMeta || {};
+    const params = new URLSearchParams({
+        action: 'feedback',
+        query: lastAskedQuestion || '',
+        result: result,
+        sheet: meta.sheetName || '',
+        label: meta.label || '',
+        specific: meta.hasTopicEntity ? '1' : '0',
+        followup: meta.isFollowUp ? '1' : '0'
+    });
+    const urlToCheck = `${GAS_URL}?${params.toString()}`;
     const container = document.getElementById('feedback-container');
-    container.innerHTML = isTh ? "กำลังส่ง..." : "Sending...";
+    container.innerHTML = isTh ? "กำลังบันทึกผล..." : "Sending...";
+
+    // หากกดไม่ถูกต้อง ให้ล้างความจำระยะสั้นกันคำถามถัดไปยึดติดหัวข้อผิด
+    if (result === 'INCORRECT') {
+        window._smartContext = null;
+    }
+
     try {
         await fetch(urlToCheck, { mode: 'no-cors' });
-        container.innerHTML = isTh ? "ขอบคุณที่ให้คำแนะนำครับ!" : "Thank you for your feedback!";
+        if (result === 'INCORRECT') {
+            container.innerHTML = isTh
+                ? `<span style="font-size:13px; color:#636e72;">ขอบคุณครับ ระบบบันทึกเพื่อปรับปรุงคำตอบแล้ว • <a href="https://line.me/R/ti/p/@189yafju" target="_blank" style="color:#06C755; font-weight:800; text-decoration:none;">💬 สอบถามเจ้าหน้าที่</a></span>`
+                : `<span style="font-size:13px; color:#636e72;">Thank you! Recorded for improvement.</span>`;
+        } else {
+            container.innerHTML = isTh ? "ขอบคุณที่ให้คำแนะนำครับ!" : "Thank you for your feedback!";
+        }
     } catch (e) {
         console.error("ส่งพลาด:", e);
     }
@@ -2762,8 +2834,6 @@ let screenWakeLock = null;
 
 async function enableScreenWakeLock() {
     if (!('wakeLock' in navigator) || document.hidden || screenWakeLock !== null) return;
-    // หมายเหตุ: หากต้องการให้กันจอดับเฉพาะตู้คีออสก์/แท็บเล็ต (ไม่ใช้ใน LINE LIFF) ให้เอา // หน้าบรรทัดล่างออก
-    // if (isLiffMode()) return;
 
     try {
         screenWakeLock = await navigator.wakeLock.request('screen');
@@ -2774,22 +2844,18 @@ async function enableScreenWakeLock() {
             console.log('🌙 [WakeLock] คืนสิทธิ์หน้าจอแล้ว');
         });
     } catch (err) {
-        // บางเครื่องจะขอสิทธิ์ได้หลังมีการแตะหน้าจอครั้งแรก ซึ่งจะทำงานให้อัตโนมัติจากตัวดักด้านล่าง
         console.warn('⚠️ [WakeLock] รอการแตะหน้าจอเพื่อเปิดใช้งาน:', err.name);
     }
 }
 
-// 1. เปิดใช้งานทันทีเมื่อโหลดหน้าเว็บเสร็จ
 document.addEventListener('DOMContentLoaded', enableScreenWakeLock);
 
-// 2. เปิดใช้งานเมื่อมีการแตะหรือคลิกหน้าจอ (รองรับมือถือ/แท็บเล็ตที่บังคับให้แตะจอก่อน)
 ['click', 'touchstart'].forEach(evt => {
     document.addEventListener(evt, () => {
         if (screenWakeLock === null) enableScreenWakeLock();
     }, { passive: true });
 });
 
-// 3. ขอสิทธิ์กันจอดับใหม่อัตโนมัติทุกครั้งที่สลับกลับมาหน้าเว็บนี้
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
         enableScreenWakeLock();
