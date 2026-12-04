@@ -1,5 +1,5 @@
 /**
- * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.5 Sandbox Smart Intelligence)
+ * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.6 Sandbox Smart Intelligence)
  * + [KIOSK-PC] คงโครงสร้างและฟีเจอร์ฝั่งตู้คีออสก์ Windows เดิมครบ 100% (Face-API, WAV/MP3, WakeWord, คัดกรองใบขับขี่, คิว, ฟอร์ม, แปลการ์ด TH/EN)
  * + [MOBILE/TABLET & LIFF] ใช้เสียง ResponsiveVoice โทนเดียวทั้งทักทายและตอบคำถาม (แก้ปัญหาแท็บเล็ตไม่อ่านเสียง),
  *                          แยกความเร็วทักทายกับตอบคำถาม, อ่านต่อเนื่องเป็นก้อนเดียว และตัดคำว่า "ข้อ" ออกแล้ว
@@ -459,11 +459,12 @@ function buildQuickFollowUpChipsHtml(fullAnswer, currentSubIntent) {
         if (chips.length >= 2) break;
     }
 
-    // 🟢 ปุ่มลัดแนะนำบริการหน้างาน (แสดงเฉพาะในโหมดตู้คีออสก์เมื่อเรื่องนั้นตรงกับคิวหรือฟอร์ม)
+    // 🟢 ปุ่มลัดแนะนำบริการหน้างาน (แสดงเฉพาะในโหมดตู้คีออสก์เมื่อเรื่องนั้นตรงกับคิวตรวจสภาพหรือฟอร์มงานทะเบียนจริง)
     if (!isLiffMode()) {
-        if (/ตรวจสภาพ|คิว/i.test(fullAnswer) && typeof openQueueModal === 'function') {
+        if (/ตรวจสภาพรถ|ฝ่ายตรวจสภาพ|งานตรวจสภาพ/i.test(fullAnswer) && typeof openQueueModal === 'function') {
             chips.push(`<button type="button" onclick="openQueueModal()" style="padding:5px 11px; border-radius:16px; border:1px solid #00b894; background:#e6fcf5; color:#087f5b; font-family:'Sarabun',sans-serif; font-size:12px; font-weight:700; cursor:pointer;">🎟️ รับบัตรคิวตรวจสภาพ</button>`);
-        } else if (/โอน|เปลี่ยนสี|เสริม|ดัดแปลง|คำขอ/i.test(fullAnswer) && typeof openFormServiceModal === 'function') {
+        }
+        if (/โอนรถ|โอนกรรมสิทธิ์|เปลี่ยนสีรถ|เสริมหลังคา|เสริมกระบะ|เสริมคอก|ดัดแปลงรถ|เปลี่ยนเครื่อง|แผ่นป้ายทะเบียน|สมุดคู่มือ|แจ้งเลิกใช้รถ|แจ้งย้ายรถ/i.test(fullAnswer) && typeof openFormServiceModal === 'function') {
             chips.push(`<button type="button" onclick="openFormServiceModal()" style="padding:5px 11px; border-radius:16px; border:1px solid #6c5ce7; background:#f3f0ff; color:#5f3dc4; font-family:'Sarabun',sans-serif; font-size:12px; font-weight:700; cursor:pointer;">✍️ กรอกแบบฟอร์มคำขอ</button>`);
         }
     }
@@ -2019,8 +2020,9 @@ function getResponse(userQuery) {
     const isLicense = query.includes("ใบขับขี่") || query.includes("license");
     const isRenew = query.includes("ต่อ") || query.includes("renew");
 
-    // ฝั่งตู้คีออสก์: คงระบบคัดกรองใบขับขี่เดิมไว้ 100%
-    if (!isLiffMode() && isLicense && isRenew && !query.includes("ชั่วคราว") && !query.includes("5 ปี")) {
+    // ฝั่งตู้คีออสก์: ดักถามเฉพาะกรณีถามกว้างๆ ไม่ไปดักคำถามเฉพาะทาง (รถบรรทุก, 2 ปี, วันเวลา, จองคิว ฯลฯ)
+    const hasSpecificRenewDetail = /(ชั่วคราว|2\s*ปี|5\s*ปี|ทุกประเภท|ขนส่ง|รถบรรทุก|สาธารณะ|ท\.?\s*[1-4]|บ\.?\s*[1-4]|วันไหน|กี่โมง|เปิดรับ|จองคิว|กี่บาท|ค่าธรรมเนียม|อบรม|หมดอายุ|ขาดเกิน|temporary|2\s*year|5\s*year|truck|public)/i.test(query);
+    if (!isLiffMode() && isLicense && isRenew && !hasSpecificRenewDetail) {
         forceStopAllMic();
         const askMsg = (window.currentLang === 'th') ? "ใบขับขี่ของท่านเป็นแบบชั่วคราว หรือแบบ 5 ปีครับ?" : "Is it Temporary or 5-year?";
         displayResponse(askMsg);
@@ -2782,79 +2784,6 @@ async function submitFeedback(result) {
 }
 
 // ==========================================
-// 🎟️ ฟังก์ชันควบคุม Popup ระบบคิวงานตรวจสภาพรถ (เฉพาะฝั่งตู้คีออสก์)
-// ==========================================
-function openQueueModal() {
-    const modal = document.getElementById('queueModal');
-    if (modal) {
-        isAtHome = false;
-        window.hasGreeted = true;
-        if (personInFrameTime === null) personInFrameTime = Date.now();
-        window.isQueueOpen = true;
-
-        if (window.queueAudioDelayTimer) clearTimeout(window.queueAudioDelayTimer);
-        stopAllSpeech();
-        if (typeof forceStopAllMic === 'function') forceStopAllMic();
-
-        const vipAudio = document.getElementById('vipGreetingSound');
-        if (vipAudio) { vipAudio.pause(); vipAudio.currentTime = 0; }
-
-        window.isBusy = true;
-        modal.style.display = 'flex';
-        updateInteractionTime();
-
-        const msg = window.currentLang === 'th' ? "กรุณากดคิวเลือกประเภทงานบริการ หรือสแกนคิวอาร์โค้ดเพื่อรับแจ้งคิวออนไลน์ได้เลยครับ" : "Please select a service to get your queue ticket.";
-
-        window.queueAudioDelayTimer = setTimeout(() => {
-            if (!window.isQueueOpen) return;
-            if (window.currentLang === 'th') {
-                playAudioLink("https://dlt-transport.github.io/sound/กรุณากดคิวเลือกประเภทงานบริการ_หรือสแกนคิวอาร์โค้ดเพื่อรับแจ้งคิวออนไลน์ได้เลยครับ.wav", () => {
-                    window.isBusy = false;
-                });
-            } else if (typeof speak === 'function') {
-                speak(msg, () => { window.isBusy = false; });
-            }
-        }, 120);
-    }
-}
-
-function closeQueueModal() {
-    const modal = document.getElementById('queueModal');
-    if (modal) {
-        modal.style.display = 'none';
-        if (window.queueAudioDelayTimer) clearTimeout(window.queueAudioDelayTimer);
-        stopAllSpeech();
-
-        window.isQueueOpen = false;
-        isAtHome = false;
-        window.hasGreeted = true;
-        if (personInFrameTime === null) personInFrameTime = Date.now();
-        window.isBusy = true;
-        updateInteractionTime();
-
-        const msg = window.currentLang === 'th' ? "มีอะไรให้น้องนำทางช่วยเหลือเพิ่มเติมไหมครับ" : "Is there anything else I can help you with?";
-        displayResponse(msg);
-
-        window.queueAudioDelayTimer = setTimeout(() => {
-            if (window.isQueueOpen) return;
-            if (window.currentLang === 'th') {
-                playAudioLink("https://dlt-transport.github.io/sound/มีอะไรให้ช่วยไหมครับ.wav", () => {
-                    window.isBusy = false;
-                    window.allowWakeWord = true;
-                    if (typeof startWakeWord === 'function') startWakeWord();
-                });
-            } else if (typeof speak === 'function') {
-                speak(msg, () => {
-                    window.isBusy = false;
-                    window.allowWakeWord = true;
-                    if (typeof startWakeWord === 'function') startWakeWord();
-                });
-            }
-        }, 120);
-    }
-}
-
-// ==========================================
 // 🌐 แปลข้อความการ์ดบริการและการ์ดคัดกรองฝั่งตู้คีออสก์อัตโนมัติตามโหมด TH / EN
 // ==========================================
 const KIOSK_UI_TH_TO_EN = {
@@ -2870,7 +2799,11 @@ const KIOSK_UI_TH_TO_EN = {
     'รถจักรยานยนต์': 'Motorcycle',
     'รถบรรทุก': 'Truck',
     'วันคริสมาสต์': 'Christmas',
-    'วันลอยกระทง': 'Loy Krathong'
+    'วันคริสต์มาส': 'Christmas',
+    'วันลอยกระทง': 'Loy Krathong',
+    'สุขสันต์วันปีใหม่': 'Happy New Year',
+    'วันปีใหม่': 'New Year',
+    'วันสงกรานต์': 'Songkran Festival'
 };
 
 const _kioskOrigTextMap = new WeakMap();
