@@ -1,5 +1,5 @@
 /**
- * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.6 Sandbox Smart Intelligence)
+ * 🚀 สมองกลน้องนำทาง - Ultimate Hybrid Version (v1.7 Sandbox Smart Intelligence)
  * + [KIOSK-PC] คงโครงสร้างและฟีเจอร์ฝั่งตู้คีออสก์ Windows เดิมครบ 100% (Face-API, WAV/MP3, WakeWord, คัดกรองใบขับขี่, คิว, ฟอร์ม, แปลการ์ด TH/EN)
  * + [MOBILE/TABLET & LIFF] ใช้เสียง ResponsiveVoice โทนเดียวทั้งทักทายและตอบคำถาม (แก้ปัญหาแท็บเล็ตไม่อ่านเสียง),
  *                          แยกความเร็วทักทายกับตอบคำถาม, อ่านต่อเนื่องเป็นก้อนเดียว และตัดคำว่า "ข้อ" ออกแล้ว
@@ -44,6 +44,7 @@ function shouldUseMobileTTS() {
 }
 
 window.speechGenerationId = 0;
+window._micBlockUntil = 0;
 window.micNeedsReinit = false;
 window.hasSubmittedCurrentMic = false;
 window.liffMicMaxTimer = null;
@@ -59,6 +60,34 @@ window._smartSuggestions = [];
 window._smartContext = null; // 🧠 ความจำระยะสั้นของหัวข้อที่กำลังคุยอยู่
 window._lastMatchMeta = null; // 🧠 เก็บข้อมูลหัวข้อล่าสุดที่ตอบไป เพื่อส่งพร้อมโหวตให้ระบบเรียนรู้
 const SMART_CONTEXT_TTL_MS = 3 * 60 * 1000; // จำหัวข้อต่อเนื่องไว้ 3 นาที
+
+function markSpeechEndedCooldown(ms = 1200) {
+    window._micBlockUntil = Math.max(window._micBlockUntil || 0, Date.now() + ms);
+}
+
+function isSystemSpeakingNow() {
+    const nativeSpeaking = (
+        typeof window.speechSynthesis !== 'undefined' &&
+        window.speechSynthesis &&
+        (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+    );
+    const rvSpeaking = (
+        typeof responsiveVoice !== 'undefined' &&
+        typeof responsiveVoice.isPlaying === 'function' &&
+        responsiveVoice.isPlaying()
+    );
+    const audioElPlaying = !!(window.currentAudio && !window.currentAudio.paused);
+    const inCooldown = Date.now() < (window._micBlockUntil || 0);
+    return !!(
+        window.isBusy ||
+        window.isAudioPlaying ||
+        window.isManualAborted ||
+        nativeSpeaking ||
+        rvSpeaking ||
+        audioElPlaying ||
+        inCooldown
+    );
+}
 
 function clearLiffMicMaxTimer() {
     if (window.liffMicMaxTimer) {
@@ -169,7 +198,7 @@ window.seenFaceDescriptors = [];
 const FACE_MATCH_THRESHOLD = 0.45;
 
 let isAtHome = true;
-const GAS_URL = "https://script.google.com/macros/s/AKfycbziDUnbSokxdQbffRCeue75xebdb3DDQ0Q8TXCusErv_BK8-rtdguid8-2wFGq3PtN2/exec";
+const GAS_URL = "https://script.google.com/macros/s/AKfycbycksNLQnAvB6k0VKGoffG2imIfeYATcZRqztcKzYC274UpOVQtBmYnMI-SBAXiI_0deQ/exec";
 
 let idleTimer = null;
 let speechSafetyTimeout = null;
@@ -1020,7 +1049,7 @@ function initSpeechRecognition(forceNew = false) {
     };
 
     window.recognition.onresult = (e) => {
-        if (window.hasSubmittedCurrentMic) return;
+        if (window.hasSubmittedCurrentMic || isSystemSpeakingNow()) return;
         if (window.micTimer) clearTimeout(window.micTimer);
         clearLiffMicMaxTimer();
 
@@ -1134,7 +1163,8 @@ function toggleListening() {
 
         const nativeSpeaking = (typeof window.speechSynthesis !== 'undefined' && window.speechSynthesis && window.speechSynthesis.speaking);
         const rvSpeaking = (typeof responsiveVoice !== 'undefined' && typeof responsiveVoice.isPlaying === 'function' && responsiveVoice.isPlaying());
-        if (window.isBusy || window.isAudioPlaying || window.currentAudio || nativeSpeaking || rvSpeaking) {
+        const wasSpeaking = !!(window.isBusy || window.isAudioPlaying || window.currentAudio || nativeSpeaking || rvSpeaking);
+        if (wasSpeaking) {
             stopAllSpeech();
         }
 
@@ -1154,17 +1184,25 @@ function toggleListening() {
         window.recognition.continuous = true;
         updateLottie('thinking');
 
-        try {
-            window.recognition.start();
-        } catch (e) {
-            initSpeechRecognition(true);
+        const startLiffMic = () => {
             try {
                 window.recognition.start();
-            } catch (err) {
-                window.isListening = false;
-                updateMicUI(false);
-                updateLottie('idle');
+            } catch (e) {
+                initSpeechRecognition(true);
+                try {
+                    window.recognition.start();
+                } catch (err) {
+                    window.isListening = false;
+                    updateMicUI(false);
+                    updateLottie('idle');
+                }
             }
+        };
+
+        if (wasSpeaking) {
+            setTimeout(startLiffMic, 350);
+        } else {
+            startLiffMic();
         }
         return;
     }
@@ -1391,6 +1429,7 @@ function playAudioLink(url, callback = null) {
         if (window.currentAudio !== audio || myGenId !== window.speechGenerationId) return;
         window.isAudioPlaying = false;
         window.currentAudio = null;
+        markSpeechEndedCooldown(1200);
         if (window.audioEndTimer) clearTimeout(window.audioEndTimer);
         window.audioEndTimer = setTimeout(() => {
             if (myGenId !== window.speechGenerationId) return;
@@ -1403,7 +1442,7 @@ function playAudioLink(url, callback = null) {
             } else if (!isLiffMode() && window.allowWakeWord && window.hasGreeted && !window.isQueueOpen) {
                 startWakeWord();
             }
-        }, 800);
+        }, 1300);
     };
     audio.onerror = () => {
         if (window.currentAudio !== audio || myGenId !== window.speechGenerationId) return;
@@ -1454,6 +1493,7 @@ function playAudioSequence(urls, callback = null) {
         if (currentIndex >= urls.length) {
             window.isAudioPlaying = false;
             window.currentAudio = null;
+            markSpeechEndedCooldown(1200);
             if (window.audioEndTimer) clearTimeout(window.audioEndTimer);
             window.audioEndTimer = setTimeout(() => {
                 if (myGenId !== window.speechGenerationId) return;
@@ -1466,7 +1506,7 @@ function playAudioSequence(urls, callback = null) {
                 } else if (!isLiffMode() && window.allowWakeWord && window.hasGreeted && !window.isQueueOpen) {
                     startWakeWord();
                 }
-            }, 800);
+            }, 1300);
             return;
         }
 
@@ -1515,7 +1555,7 @@ function setupWakeWord() {
     wakeWordRecognition.lang = 'th-TH';
 
     wakeWordRecognition.onresult = (event) => {
-        if (!window.allowWakeWord || window.isBusy || window.isListening || !window.hasGreeted || window.isQueueOpen) return;
+        if (!window.allowWakeWord || window.isListening || !window.hasGreeted || window.isQueueOpen || isSystemSpeakingNow()) return;
         let transcript = "";
         for (let i = event.resultIndex; i < event.results.length; ++i) {
             transcript += event.results[i][0].transcript;
@@ -1536,7 +1576,11 @@ function setupWakeWord() {
             setTimeout(() => {
                 speak(msg, () => {
                     window.isBusy = false;
-                    toggleListening();
+                    setTimeout(() => {
+                        if (!window.isListening && !window.isBusy && !window.isAudioPlaying && !window.isQueueOpen) {
+                            toggleListening();
+                        }
+                    }, 1000);
                 });
             }, 300);
         }
@@ -2443,6 +2487,7 @@ function speak(text, callback = null, isGreeting = false, retryCount = 0) {
     };
 
     msg.onend = () => {
+        markSpeechEndedCooldown(1200);
         window._currentUtterance = null;
         finishSpeak();
         if (myGenId !== window.speechGenerationId) return;
@@ -2468,7 +2513,7 @@ function speak(text, callback = null, isGreeting = false, retryCount = 0) {
                     }, 6000);
                 }
             }
-        }, 1000);
+        }, 1400);
     };
 
     msg.onerror = () => {
@@ -2486,6 +2531,7 @@ function speak(text, callback = null, isGreeting = false, retryCount = 0) {
 
 function stopAllSpeech() {
     window.speechGenerationId = (window.speechGenerationId || 0) + 1;
+    markSpeechEndedCooldown(450);
     clearLiffNativeStartTimer();
     window._currentUtterance = null;
 
