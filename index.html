@@ -583,12 +583,14 @@
         </button>
       </div>
 
+      <!-- ปิดปุ่มรับบัตรคิวงานตรวจสภาพรถชั่วคราว
       <div class="idcard-single-section kiosk-only" style="margin-bottom: 8px;">
         <button class="btn-idcard-single" onclick="openQueueModal()" style="border-color: #00b894; box-shadow: 0 4px 12px rgba(0, 184, 148, 0.06);">
           <div class="icon-box" style="background: #00b894;"><i class="fas fa-ticket-alt"></i></div>
           <div class="text-box">ระบบบริการสะดวก<br><b style="color: #00b894;">รับบัตรคิวงานตรวจสภาพรถ</b></div>
         </button>
       </div>
+      -->
 
       <!-- 🟢 ปุ่มเปิดระบบช่วยกรอกแบบฟอร์มคำขออัตโนมัติ -->
       <div class="idcard-single-section kiosk-only" style="margin-bottom: 12px;">
@@ -1173,7 +1175,11 @@
         }, 3000);
     }
 
+    // ปิดระบบคิวงานตรวจสภาพรถในโหมดปกติ (เปลี่ยนเป็น true หากต้องการเปิดใช้งานอีกครั้ง)
+    window.ENABLE_INSPECTION_QUEUE = false;
+
     function openQueueModal() {
+        if (!window.ENABLE_INSPECTION_QUEUE) return;
         const modal = document.getElementById('queueModal');
         if (modal) {
             const qFrame = document.getElementById('queueIframe');
@@ -1701,8 +1707,9 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       if (!window.IS_LIFF_MODE) {
-        const qFrame = document.getElementById('queueIframe');
-        if (qFrame && qFrame.dataset.src && !qFrame.getAttribute('src')) qFrame.src = qFrame.dataset.src;
+        // ปิดการโหลด queueIframe เบื้องหลังชั่วคราว
+        // const qFrame = document.getElementById('queueIframe');
+        // if (qFrame && qFrame.dataset.src && !qFrame.getAttribute('src')) qFrame.src = qFrame.dataset.src;
         const fFrame = document.getElementById('formServiceIframe');
         if (fFrame && fFrame.dataset.src && !fFrame.getAttribute('src')) fFrame.src = fFrame.dataset.src;
         connectToKioskBackend();
